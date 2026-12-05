@@ -7,18 +7,16 @@ import pandas as pd
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import sync_playwright
+from openpyxl import load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
 
 BASE = "https://www.rozee.pk"
 HEADLESS = False
 
-<<<<<<< HEAD
-ROLES = ["software developer", "data analyst", "digital marketing"]     
-=======
 ROLES = ["software developer", "data analyst", "digital marketing"]
->>>>>>> 753e3b2 (Fix heading detection in split_description)
 PAGES_PER_ROLE = 1
-LIMIT_PER_ROLE = None                
+LIMIT_PER_ROLE = None               
 
 MAX_SCROLLS = 300
 SCROLL_PAUSE = 2.5
@@ -40,8 +38,7 @@ _last_desc = {"text": ""}
 _pw = sync_playwright().start()
 _browser = _pw.chromium.launch(headless=HEADLESS)
 _page = _browser.new_page()          
-_page2 = _browser.new_page()       
-
+_page2 = _browser.new_page()         
 
 # ================= Helpers =================
 def clean_text(s):
@@ -57,7 +54,7 @@ def normalize(s):
 
 def clean_link(href):
     p = urlsplit(urljoin(BASE, href))
-    return f"{p.scheme}://{p.netloc}{p.path}"         
+    return f"{p.scheme}://{p.netloc}{p.path}"          
 
 
 def job_id(link):
@@ -71,6 +68,7 @@ def pick(soup, selector):
 
 
 def row_value(soup, label):
+    """div.jobd ki row se value, jaise label = 'Posting Date'."""
     for b in soup.select("div.jobd b"):
         if b.get_text(strip=True).lower().startswith(label.lower()):
             row = b.find_parent("div", class_="row")
@@ -80,31 +78,24 @@ def row_value(soup, label):
                     return clean_text(cols[1].get_text(" ", strip=True))
     return ""
 
-INCLUDE_HEADINGS = True     # True: headings bhi requirements mein aayen (file ke upar rakhein)
+INCLUDE_HEADINGS = True     
 
 
 def split_description(req_el):
-<<<<<<< HEAD
-=======
-    """Sirf requirements jaisa hissa rakho. Responsibilities, Benefits wagaira hatao."""
-    # 1) har bullet ko ek hi line bana do: "- text"
->>>>>>> 753e3b2 (Fix heading detection in split_description)
+   
     for li in req_el.find_all("li"):
         text = clean_text(li.get_text(" ", strip=True))
         li.clear()
         li.string = "- " + text if text else ""
 
-    # 2) <br> ko nayi line
     for br in req_el.find_all("br"):
         br.replace_with("\n")
 
-    # 3) block tags ke aage peeche nayi line
     for blk in req_el.find_all(["p", "li", "div", "ul", "ol",
                                 "h1", "h2", "h3", "h4", "h5", "h6"]):
         blk.insert(0, "\n")
         blk.append("\n")
 
-    # 4) bold heading ke aage peeche nayi line (sirf jab wo paragraph/bullet ke andar na ho)
     for b in req_el.find_all(["b", "strong"]):
         if b.find_parent(["p", "li"]) is None:
             b.insert(0, "\n")
@@ -125,14 +116,13 @@ def split_description(req_el):
             "must have", "what we expect")
 
     kept = []
-    mode = "keep"          # shuru ka intro paragraph rakha jata hai
+    mode = "keep"          
     for line in lines:
         low = line.lower()
         is_bullet = line.startswith(("-", "•", "*"))
         is_heading = len(line) < 80 and not is_bullet and not line.endswith(".")
 
         if is_heading:
-            # KEEP pehle: "Preferred Qualifications and Benefits" rakhi jaye
             if any(w in low for w in KEEP):
                 mode = "keep"
                 if INCLUDE_HEADINGS:
@@ -141,7 +131,6 @@ def split_description(req_el):
             if any(w in low for w in DROP):
                 mode = "drop"
                 continue
-            # anjaan heading: pichla mode jaari
             if mode == "keep" and INCLUDE_HEADINGS:
                 kept.append(line.rstrip(":"))
             continue
@@ -199,7 +188,7 @@ def parse_listing_page(url):
     for c in cards:
         a = c.select_one(SEL["title_link"])
         if not a or not a.get("href"):
-            continue                              
+            continue                                # placeholder card
         jobs.append({
             "title":  clean_text(a.get_text(" ", strip=True)),
             "link":   clean_link(a["href"]),
@@ -218,7 +207,6 @@ def open_in_panel(job):
     except Exception as e:
         print("  click failed:", e)
         return None
-
     want = normalize(job["title"])
     matched = False
     for _ in range(30):                              # ~15 second
@@ -233,6 +221,7 @@ def open_in_panel(job):
         time.sleep(0.5)
     if not matched:
         return None
+
     loaded = False
     for _ in range(40):                              # ~20 second
         try:
@@ -336,7 +325,30 @@ def page_url(role, page):
         url += f"/fpn/{page * 20}"
     return url
 
+def save_pretty_excel(df, path="rozee_jobs.xlsx"):
+    df.to_excel(path, index=False)
+    wb = load_workbook(path)
+    ws = wb.active
 
+    widths = {"role": 18, "title": 32, "company": 28, "location": 24,
+              "requirements": 90, "posted": 14, "apply_link": 45, "source": 12}
+    for i, col in enumerate(df.columns, 1):
+        ws.column_dimensions[ws.cell(1, i).column_letter].width = widths.get(col, 20)
+
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="2F5597")
+        cell.alignment = Alignment(vertical="center")
+
+    req_idx = list(df.columns).index("requirements")
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+        lines = str(row[req_idx].value or "").count("\n") + 1
+        ws.row_dimensions[row[0].row].height = min(15 * lines, 180)
+
+    ws.freeze_panes = "A2"
+    wb.save(path)
 # ================= Main =================
 COLUMNS = ["role", "title", "company", "location", "requirements",
            "posted", "apply_link", "source"]
@@ -378,9 +390,11 @@ if __name__ == "__main__":
         for col in COLUMNS[1:-1]:
             print(f"{col:13}: {(df[col].astype(str).str.strip() == '').sum()} missing")
 
+        # ---- only complete rows ----
         required = ["title", "company", "location", "requirements", "posted", "apply_link"]
         complete = df[df[required].apply(lambda r: all(str(v).strip() for v in r), axis=1)]
 
+        # ---- merge with the existing file and remove duplicates ----
         if os.path.exists(OUTPUT_FILE):
             old = pd.read_csv(OUTPUT_FILE, encoding="utf-8-sig").fillna("")
             print("\nPurani file mein jobs:", len(old))
@@ -397,7 +411,8 @@ if __name__ == "__main__":
         combined = combined.drop(columns=["_jid", "_key"])
 
         combined.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
-
+        save_pretty_excel(combined)
+        print("Pretty Excel saved: rozee_jobs.xlsx")
         # ---- report ----
         print("\n========== REPORT ==========")
         print("Scraped          :", scraped)

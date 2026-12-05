@@ -3,3 +3,4 @@ venv/
 debug_*.html
 *_backup.csv
 *.csv
+*.xlsx
