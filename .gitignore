@@ -1,0 +1,5 @@
+__pycache__/
+venv/
+debug_*.html
+*_backup.csv
+*.csv
